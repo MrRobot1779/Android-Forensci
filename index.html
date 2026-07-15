@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auditor. Diagnostic USB Android</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/gh/webadb/webadb.js@master/webadb.js"></script>
+<style>
+  :root{
+    --bg: #0a111f;
+    --panel: #101a2d;
+    --panel-alt: #14203a;
+    --line: #22314d;
+    --line-soft: #1a2740;
+    --ink: #e9eef7;
+    --ink-muted: #8ea0c2;
+    --ink-faint: #5c6d8d;
+    --cyan: #7fd8c8;
+    --cyan-dim: #4f8f85;
+    --amber: #e3a857;
+    --brick: #d9694f;
+    --sage: #79b895;
+    --radius: 10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(127,216,200,0.06), transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    font-family:'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+    line-height:1.55;
+    min-height:100vh;
+  }
+  .mono{font-family:'IBM Plex Mono', ui-monospace, monospace;}
+  .display{font-family:'Space Grotesk', ui-sans-serif, sans-serif;}
+
+  .shell{
+    max-width:1180px;
+    margin:0 auto;
+    padding:28px 24px 80px;
+    display:grid;
+    grid-template-columns:260px 1fr;
+    gap:40px;
+  }
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr; padding:20px 16px 60px;}
+  }
+
+  /* ---------- Rail ---------- */
+  .rail{position:sticky; top:24px; align-self:start; display:flex; flex-direction:column; gap:28px;}
+  @media (max-width:900px){ .rail{position:static;} }
+
+  .brand{display:flex; align-items:center; gap:10px;}
+  .brand svg{width:26px; height:26px; flex:none;}
+  .brand-name{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:16px; letter-spacing:0.02em;}
+  .brand-sub{font-size:10px; color:var(--ink-muted); letter-spacing:0.14em; text-transform:uppercase; margin-top:2px;}
+
+  .stepper{border-left:1px solid var(--line); padding-left:18px; display:flex; flex-direction:column; gap:22px;}
+  .step{position:relative; font-size:12.5px; color:var(--ink-faint);}
+  .step::before{
+    content:'';
+    position:absolute; left:-23px; top:2px;
+    width:9px; height:9px; border-radius:50%;
+    background:var(--panel-alt); border:1.5px solid var(--line);
+  }
+  .step .label{font-weight:600; color:var(--ink-muted); text-transform:uppercase; letter-spacing:0.08em; font-size:10.5px;}
+  .step .desc{margin-top:3px; color:var(--ink-faint); font-size:12px;}
+  .step.active::before{background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 0 3px rgba(127,216,200,0.15);}
+  .step.active .label{color:var(--cyan);}
+  .step.done::before{background:var(--sage); border-color:var(--sage);}
+  .step.done .label{color:var(--sage);}
+
+  .rail-note{font-size:11.5px; color:var(--ink-faint); border-top:1px solid var(--line); padding-top:16px;}
+
+  /* ---------- Main ---------- */
+  main{display:flex; flex-direction:column; gap:28px; min-width:0;}
+
+  .eyebrow{font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:var(--cyan); font-weight:600;}
+  h1{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:clamp(28px,3.4vw,38px); line-height:1.1; margin:10px 0 14px;}
+  .lede{color:var(--ink-muted); font-size:15px; max-width:60ch;}
+  .lede b{color:var(--ink); font-weight:600;}
+
+  .panel{
+    background:linear-gradient(180deg, var(--panel), var(--panel-alt));
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:22px;
+  }
+
+  .notice{
+    border:1px solid rgba(217,105,79,0.35);
+    background:rgba(217,105,79,0.07);
+    border-radius:var(--radius);
+    padding:18px 20px;
+    display:flex;
+    gap:14px;
+  }
+  .notice svg{flex:none; width:20px; height:20px; color:var(--brick); margin-top:2px;}
+  .notice h3{margin:0 0 6px; font-size:13.5px; font-weight:600; color:#f0b6a4;}
+  .notice p{margin:0; font-size:13px; color:#d9b3a7; line-height:1.6;}
+
+  .req-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden;}
+  @media (max-width:760px){ .req-grid{grid-template-columns:1fr 1fr;} }
+  .req-cell{background:var(--panel); padding:18px 16px;}
+  .req-cell .num{font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--cyan-dim); margin-bottom:10px;}
+  .req-cell p{margin:0; font-size:12.5px; color:var(--ink-muted); line-height:1.55;}
+  .req-cell code{color:var(--cyan); font-family:'IBM Plex Mono',monospace; font-size:12px;}
+
+  /* connection diagram */
+  .diagram{display:flex; align-items:center; justify-content:center; padding:30px 10px 10px;}
+  .diagram svg{width:100%; max-width:420px; height:auto;}
+  .trace{stroke-dasharray:6 6; stroke:var(--line); transition:stroke 0.4s;}
+  .trace.live{stroke:var(--cyan); animation:dash 1.1s linear infinite;}
+  @keyframes dash{ to{ stroke-dashoffset:-24; } }
+
+  .cta-row{display:flex; flex-direction:column; align-items:center; gap:10px; padding:8px 0 4px;}
+  button.primary{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:600;
+    font-size:14.5px;
+    letter-spacing:0.01em;
+    color:#08131f;
+    background:var(--cyan);
+    border:none;
+    padding:14px 30px;
+    border-radius:8px;
+    cursor:pointer;
+    transition:transform 0.15s ease, background 0.15s ease;
+  }
+  button.primary:hover{background:#9be6d8; transform:translateY(-1px);}
+  button.primary:active{transform:translateY(0);}
+  button.primary:disabled{background:var(--line); color:var(--ink-faint,#5c6d8d); cursor:not-allowed; transform:none;}
+  .helper{font-size:12px; color:var(--ink-faint); font-style:normal;}
+
+  /* console */
+  .console-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
+  .console-title{font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--ink-muted); font-weight:600;}
+  .console-status{font-size:11px; font-family:'IBM Plex Mono',monospace;}
+  .console-status.running{color:var(--amber);}
+  .console-status.done{color:var(--sage);}
+  .console-status.error{color:var(--brick);}
+  .console{
+    background:#060b14;
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:16px 18px;
+    height:230px;
+    overflow-y:auto;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    line-height:1.8;
+  }
+  .console div{color:#5c7ba0;}
+  .console div.warn{color:var(--amber);}
+  .console div.success{color:var(--sage);}
+  .console div.error{color:var(--brick); font-weight:600;}
+
+  /* report */
+  .summary-strip{display:grid; grid-template-columns:repeat(4,1fr); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden;}
+  @media (max-width:760px){ .summary-strip{grid-template-columns:1fr 1fr;} }
+  .stat{padding:18px 20px; border-right:1px solid var(--line); background:var(--panel);}
+  .stat:last-child{border-right:none;}
+  .stat .n{font-family:'Space Grotesk',sans-serif; font-size:26px; font-weight:700;}
+  .stat .l{font-size:10.5px; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-muted); margin-top:4px;}
+  .stat.ok .n{color:var(--sage);}
+  .stat.warn .n{color:var(--amber);}
+  .stat.crit .n{color:var(--brick);}
+
+  .section-title{display:flex; align-items:baseline; gap:10px; margin:6px 0 2px;}
+  .section-title h2{font-family:'Space Grotesk',sans-serif; font-size:15px; font-weight:600; margin:0;}
+  .section-title .count{font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--ink-muted);}
+  .section-note{font-size:12px; color:var(--ink-faint,#5c6d8d); margin:0 0 6px;}
+
+  .row-list{border:1px solid var(--line); border-radius:var(--radius); overflow:hidden;}
+  .row{
+    display:grid;
+    grid-template-columns:auto 1fr auto;
+    gap:16px;
+    padding:14px 18px;
+    border-bottom:1px solid var(--line-soft);
+    background:var(--panel);
+    align-items:start;
+  }
+  .row:last-child{border-bottom:none;}
+  .row .tag{
+    align-self:center;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:10px;
+    letter-spacing:0.05em;
+    text-transform:uppercase;
+    padding:4px 9px;
+    border-radius:5px;
+    white-space:nowrap;
+  }
+  .tag.clean{color:var(--sage); background:rgba(121,184,149,0.12); border:1px solid rgba(121,184,149,0.3);}
+  .tag.warning{color:var(--amber); background:rgba(227,168,87,0.12); border:1px solid rgba(227,168,87,0.3);}
+  .tag.critical{color:var(--brick); background:rgba(217,105,79,0.14); border:1px solid rgba(217,105,79,0.35);}
+  .tag.info{color:var(--ink-muted); background:rgba(142,160,194,0.1); border:1px solid var(--line);}
+  .row .body .title{font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--ink); word-break:break-all;}
+  .row .body .desc{font-size:12.5px; color:var(--ink-muted); margin-top:4px; line-height:1.6;}
+
+  footer{max-width:1180px; margin:0 auto; padding:0 24px 40px; color:var(--ink-faint,#4a5b7d); font-size:11px; text-align:center;}
+  a{color:inherit;}
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <aside class="rail">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2 L20 6 V12 C20 17 16.5 20.5 12 22 C7.5 20.5 4 17 4 12 V6 Z"/><path d="M9 12 L11 14 L15.5 9" /></svg>
+      <div>
+        <div class="brand-name">AUDITOR</div>
+        <div class="brand-sub">Diagnostic USB Android</div>
+      </div>
+    </div>
+
+    <div class="stepper" id="stepper">
+      <div class="step active" data-step="connect">
+        <div class="label">Connexion</div>
+        <div class="desc">Couplage WebUSB et négociation ADB</div>
+      </div>
+      <div class="step" data-step="auth">
+        <div class="label">Authentification</div>
+        <div class="desc">Validation de la clé sur l'appareil</div>
+      </div>
+      <div class="step" data-step="collect">
+        <div class="label">Collecte</div>
+        <div class="desc">Lecture des paquets, permissions, services</div>
+      </div>
+      <div class="step" data-step="report">
+        <div class="label">Rapport</div>
+        <div class="desc">Analyse des résultats et signalements</div>
+      </div>
+    </div>
+
+    <div class="rail-note">
+      Aucune commande n'exige d'accès root. Chaque appel est visible dans la console d'audit au moment où il s'exécute.
+    </div>
+  </aside>
+
+  <main>
+
+    <div>
+      <div class="eyebrow">Analyse réelle par ligne de commande</div>
+      <h1>Un audit qui lit vraiment votre téléphone, pas seulement quatre indicateurs de surface.</h1>
+      <p class="lede">
+        Cet outil se connecte à votre Android par câble, énumère chaque application installée avec ses <b>permissions accordées</b>, repère celles <b>exemptées de mise en veille</b>, celles avec des accès <b>accessibilité ou notifications</b>, et compare les noms de paquets à une liste publique de logiciels de surveillance commerciaux documentés.
+      </p>
+    </div>
+
+    <div class="notice">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3 L22 20 H2 Z"/><path d="M12 9 V14"/><circle cx="12" cy="17.3" r="0.6" fill="currentColor" stroke="none"/></svg>
+      <div>
+        <h3>Si une personne proche a accès à ce téléphone</h3>
+        <p>
+          N'effectuez pas cette analyse sur l'appareil concerné si cette personne peut consulter l'historique d'activité ou l'écran. Utilisez un autre appareil pour vous informer et envisagez de contacter une association d'aide ou un spécialiste en sécurité numérique avant d'agir. Désinstaller un logiciel de surveillance peut alerter la personne qui l'a installé.
+        </p>
+      </div>
+    </div>
+
+    <div>
+      <div class="req-grid">
+        <div class="req-cell"><div class="num">01</div><p>Navigateur Chromium requis. Chrome, Edge, Brave ou Opera. Firefox et Safari ne prennent pas en charge WebUSB.</p></div>
+        <div class="req-cell"><div class="num">02</div><p>Sur le téléphone, ouvrez <code>Paramètres</code> puis <code>À propos</code> et tapotez sept fois sur le numéro de build.</p></div>
+        <div class="req-cell"><div class="num">03</div><p>Dans <code>Options pour les développeurs</code>, activez le <code>Débogage USB</code>.</p></div>
+        <div class="req-cell"><div class="num">04</div><p>Connectez le câble, puis validez l'empreinte de la clé RSA qui s'affiche sur l'écran du téléphone.</p></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="diagram">
+        <svg viewBox="0 0 420 140" fill="none">
+          <rect x="14" y="30" width="64" height="80" rx="8" stroke="#3a4c6e" stroke-width="1.6"/>
+          <rect x="26" y="42" width="40" height="56" rx="2" stroke="#3a4c6e" stroke-width="1.2"/>
+          <rect x="330" y="20" width="76" height="52" rx="4" stroke="#3a4c6e" stroke-width="1.6"/>
+          <rect x="330" y="76" width="76" height="8" stroke="#3a4c6e" stroke-width="1.2"/>
+          <line id="wire" class="trace" x1="78" y1="70" x2="330" y2="46" stroke-width="1.6"/>
+        </svg>
+      </div>
+
+      <div class="cta-row">
+        <button id="btn-connect" class="primary">Connecter l'appareil et lancer l'audit</button>
+        <p class="helper" id="helper-status">En attente de connexion.</p>
+      </div>
+    </div>
+
+    <div class="panel" id="console-container" style="display:none;">
+      <div class="console-head">
+        <span class="console-title">Console d'audit</span>
+        <span class="console-status running" id="scan-indicator">En cours</span>
+      </div>
+      <div class="console" id="console-output"></div>
+    </div>
+
+    <div id="report-container" style="display:none;"></div>
+
+  </main>
+</div>
+
+<footer>
+  Analyse heuristique effectuée localement dans votre navigateur. Aucune donnée n'est transmise à un serveur. Sans accès root, aucun outil ne garantit une détection complète.
+</footer>
+
+<script>
+(function(){
+  const btnConnect = document.getElementById('btn-connect');
+  const helperStatus = document.getElementById('helper-status');
+  const consoleContainer = document.getElementById('console-container');
+  const consoleOutput = document.getElementById('console-output');
+  const reportContainer = document.getElementById('report-container');
+  const scanIndicator = document.getElementById('scan-indicator');
+  const wire = document.getElementById('wire');
+  const stepper = document.getElementById('stepper');
+
+  let adbInstance = null;
+
+  function setStep(name){
+    [...stepper.querySelectorAll('.step')].forEach(el=>{
+      const s = el.getAttribute('data-step');
+      el.classList.remove('active');
+      if (order(s) < order(name)) el.classList.add('done');
+      if (s === name) el.classList.add('active');
+    });
+    function order(s){ return ['connect','auth','collect','report'].indexOf(s); }
+  }
+
+  function log(message, type){
+    const div = document.createElement('div');
+    if (type) div.className = type;
+    div.textContent = message;
+    consoleOutput.appendChild(div);
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  async function runShell(cmd){
+    const shell = await adbInstance.shell(cmd);
+    const out = await shell.receive();
+    return out.toString();
+  }
+
+  const KNOWN_STALKERWARE_PACKAGES = [
+    'com.mspy', 'com.flexispy', 'com.hoverwatch', 'com.spyhuman',
+    'com.cerberus', 'net.tootool', 'com.thetruthspy', 'com.spyzie',
+    'com.mobiletracker', 'com.trackview', 'com.familyorbit',
+    'com.eyezy', 'com.spyera', 'com.xnspy'
+  ];
+
+  const SENSITIVE_PERMS = [
+    'RECORD_AUDIO', 'CAMERA', 'READ_SMS', 'RECEIVE_SMS', 'READ_CALL_LOG',
+    'PROCESS_OUTGOING_CALLS', 'ACCESS_FINE_LOCATION', 'ACCESS_BACKGROUND_LOCATION',
+    'READ_CONTACTS', 'SYSTEM_ALERT_WINDOW', 'BIND_ACCESSIBILITY_SERVICE',
+    'BIND_NOTIFICATION_LISTENER_SERVICE', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    'READ_PHONE_STATE'
+  ];
+
+  const SYSTEM_PREFIXES = ['com.android.', 'com.google.android.', 'android', 'com.samsung.', 'com.qualcomm.', 'com.qti.'];
+  function isLikelySystem(pkg){ return SYSTEM_PREFIXES.some(p => pkg.startsWith(p)); }
+
+  function parsePackagesDump(raw){
+    const packages = [];
+    const blocks = raw.split(/\n(?=  Package \[)/);
+    for (const block of blocks){
+      const nameMatch = block.match(/Package \[([^\]]+)\]/);
+      if (!nameMatch) continue;
+      const name = nameMatch[1];
+      const installerMatch = block.match(/installerPackageName=(\S+)/);
+      const grantedPerms = [];
+      const permRegex = /android\.permission\.([A-Z_]+):\s*granted=true/g;
+      let m;
+      while ((m = permRegex.exec(block)) !== null) grantedPerms.push(m[1]);
+      if (grantedPerms.length === 0){
+        const gpBlockMatch = block.match(/grantedPermissions:([\s\S]*?)(?:\n\s*\n|\n {2}\S)/);
+        if (gpBlockMatch){
+          const lines = gpBlockMatch[1].match(/android\.permission\.[A-Z_]+/g) || [];
+          lines.forEach(l => grantedPerms.push(l.replace('android.permission.', '')));
+        }
+      }
+      packages.push({ name, installer: installerMatch ? installerMatch[1] : 'inconnu, hors boutique', perms: [...new Set(grantedPerms)] });
+    }
+    return packages;
+  }
+
+  function statBlock(n, label, tone){
+    const d = document.createElement('div');
+    d.className = 'stat' + (tone ? (' ' + tone) : '');
+    d.innerHTML = `<div class="n">${n}</div><div class="l">${label}</div>`;
+    return d;
+  }
+
+  function sectionHeader(title, note, count){
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `
+      <div class="section-title"><h2>${title}</h2>${count !== undefined ? `<span class="count">${count} élément(s)</span>` : ''}</div>
+      ${note ? `<p class="section-note">${note}</p>` : ''}
+    `;
+    return wrap;
+  }
+
+  function rowList(){
+    const d = document.createElement('div');
+    d.className = 'row-list';
+    return d;
+  }
+
+  function row(list, title, tag, desc, tone){
+    const el = document.createElement('div');
+    el.className = 'row';
+    el.innerHTML = `
+      <span class="tag ${tone}">${tag}</span>
+      <div class="body"><div class="title">${title}</div><div class="desc">${desc}</div></div>
+    `;
+    list.appendChild(el);
+  }
+
+  btnConnect.addEventListener('click', async () => {
+    consoleOutput.innerHTML = '';
+    reportContainer.innerHTML = '';
+    reportContainer.style.display = 'none';
+    consoleContainer.style.display = 'block';
+    scanIndicator.textContent = 'En cours';
+    scanIndicator.className = 'console-status running';
+    btnConnect.disabled = true;
+    setStep('connect');
+
+    try{
+      log('Demande d\'autorisation d\'accès USB.');
+      const webusb = await Adb.open('WebUSB');
+      if (!webusb) throw new Error('Aucun périphérique sélectionné.');
+
+      log('Négociation du protocole ADB.');
+      adbInstance = await webusb.connectAdb('host::');
+      setStep('auth');
+      log('En attente de validation sur l\'écran du téléphone.', 'warn');
+      helperStatus.textContent = 'Validez l\'empreinte de la clé sur votre téléphone.';
+      wire.classList.add('live');
+
+      let connected = false;
+      while (!connected){
+        try { await runShell('echo ok'); connected = true; }
+        catch(e){ await new Promise(r => setTimeout(r, 2000)); }
+      }
+      log('Connexion authentifiée.', 'success');
+      helperStatus.textContent = 'Téléphone connecté.';
+      setStep('collect');
+
+      log('Lecture de l\'état SELinux.');
+      const selinux = (await runShell('getenforce')).trim();
+
+      log('Lecture de l\'état du chargeur de démarrage.');
+      const bootloader = (await runShell('getprop ro.boot.flash.locked')).trim();
+
+      log('Lecture des services d\'accessibilité actifs.');
+      const accServices = (await runShell('settings get secure enabled_accessibility_services')).trim();
+
+      log('Lecture des écouteurs de notifications actifs.');
+      const notifListeners = (await runShell('settings get secure enabled_notification_listeners')).trim();
+
+      log('Lecture des administrateurs d\'appareil.');
+      const admins = (await runShell('dpm list-active-admins')).trim();
+
+      log('Lecture de la liste blanche d\'optimisation de batterie.');
+      const idleWhitelist = (await runShell('dumpsys deviceidle whitelist')).trim();
+
+      log('Extraction complète des applications et permissions. Cette étape dure généralement quinze à vingt secondes.');
+      const pkgDump = await runShell('dumpsys package packages');
+      const packages = parsePackagesDump(pkgDump);
+      log(`${packages.length} paquets analysés.`, 'success');
+
+      setStep('report');
+      scanIndicator.textContent = 'Terminé';
+      scanIndicator.className = 'console-status done';
+      log('Rapport en cours de génération.', 'success');
+
+      // ============ REPORT ============
+
+      const accCount = (!accServices || accServices === 'null') ? 0 : accServices.split(':').filter(s=>s.trim()).length;
+      const notifCount = (!notifListeners || notifListeners === 'null') ? 0 : notifListeners.split(':').filter(s=>s.trim()).length;
+
+      const idleLines = idleWhitelist.split('\n').map(l=>l.trim()).filter(l=> l && !l.startsWith('Whitelist') && l.includes(','));
+      const exemptApps = idleLines.map(l=>l.split(',')[0]).filter(pkg=>pkg && !isLikelySystem(pkg));
+
+      const flagged = packages.filter(p=>!isLikelySystem(p.name)).map(p=>{
+        const hits = p.perms.filter(perm=>SENSITIVE_PERMS.includes(perm));
+        return { ...p, hits };
+      }).filter(p=>p.hits.length>0);
+
+      const knownMatches = flagged.filter(p=>KNOWN_STALKERWARE_PACKAGES.some(sig=>p.name.includes(sig)));
+
+      // summary strip
+      const strip = document.createElement('div');
+      strip.className = 'summary-strip';
+      strip.appendChild(statBlock(packages.length, 'Paquets analysés'));
+      strip.appendChild(statBlock(flagged.length, 'Permissions sensibles', flagged.length ? 'warn' : 'ok'));
+      strip.appendChild(statBlock(exemptApps.length, 'Exemptions batterie', exemptApps.length ? 'warn' : 'ok'));
+      strip.appendChild(statBlock(knownMatches.length, 'Signatures connues', knownMatches.length ? 'crit' : 'ok'));
+      reportContainer.appendChild(strip);
+
+      // system integrity
+      reportContainer.appendChild(sectionHeader('Intégrité système'));
+      let list = rowList();
+      row(list, 'SELinux', selinux.toLowerCase().includes('enforcing') ? 'sécurisé' : 'à vérifier',
+        selinux.toLowerCase().includes('enforcing')
+          ? 'Mode enforcing actif. Le noyau applique les restrictions de contrôle d\'accès standard.'
+          : `Statut retourné, ${selinux}. En dehors du mode enforcing, l\'isolation entre applications est affaiblie.`,
+        selinux.toLowerCase().includes('enforcing') ? 'clean' : 'critical');
+      row(list, 'Chargeur de démarrage', (bootloader === '1' || bootloader.toLowerCase().includes('locked')) ? 'verrouillé' : 'déverrouillé',
+        (bootloader === '1' || bootloader.toLowerCase().includes('locked'))
+          ? 'Le chargeur est verrouillé, ce qui limite les modifications au niveau du micrologiciel.'
+          : 'Chargeur déverrouillé. Courant en usage développeur, mais cela élargit la surface d\'attaque physique.',
+        (bootloader === '1' || bootloader.toLowerCase().includes('locked')) ? 'clean' : 'warning');
+      reportContainer.appendChild(list);
+
+      // privileged access
+      reportContainer.appendChild(sectionHeader('Accès privilégiés actifs', 'Accessibilité, notifications et administration d\'appareil.', accCount + notifCount + (admins && !admins.includes('No active admins') ? 1 : 0)));
+      list = rowList();
+      if (accCount === 0){
+        row(list, 'Services d\'accessibilité', 'aucun', 'Aucun service actif. C\'est le vecteur le plus courant pour lire l\'écran ou les frappes à distance.', 'clean');
+      } else {
+        accServices.split(':').filter(s=>s.trim()).forEach(pkgLine=>{
+          const pkg = pkgLine.split('/')[0];
+          row(list, pkg, 'accessibilité active', 'Peut lire le contenu de l\'écran et parfois simuler des interactions. Légitime pour un lecteur d\'écran ou un gestionnaire de mots de passe, à vérifier si le nom est inconnu.', isLikelySystem(pkg) ? 'info' : 'warning');
+        });
+      }
+      if (notifCount === 0){
+        row(list, 'Écouteurs de notifications', 'aucun', 'Aucune application ne lit vos notifications entrantes.', 'clean');
+      } else {
+        notifListeners.split(':').filter(s=>s.trim()).forEach(pkgLine=>{
+          const pkg = pkgLine.split('/')[0];
+          row(list, pkg, 'lit les notifications', 'Peut voir le contenu de vos notifications, y compris SMS et messageries.', isLikelySystem(pkg) ? 'info' : 'warning');
+        });
+      }
+      if (!admins || admins.includes('No active admins')){
+        row(list, 'Administrateurs d\'appareil', 'aucun', 'Aucune application ne détient de droits d\'administration.', 'clean');
+      } else {
+        row(list, 'Administrateurs d\'appareil', 'actif', `Paquets avec droits d\'administration, ${admins}. Normal pour un outil de gestion d\'entreprise connu, suspect sinon.`, 'warning');
+      }
+      reportContainer.appendChild(list);
+
+      // battery exemptions
+      reportContainer.appendChild(sectionHeader('Persistance en arrière plan', 'Applications exemptées de mise en veille, une technique fréquente pour rester actif en continu.', exemptApps.length));
+      list = rowList();
+      if (exemptApps.length === 0){
+        row(list, 'Résultat', 'rien signalé', 'Aucune application tierce non système n\'est exemptée d\'optimisation de batterie.', 'clean');
+      } else {
+        exemptApps.forEach(pkg=>{
+          row(list, pkg, 'exempté de mise en veille', 'Cette application peut tourner en permanence en arrière plan sans être ralentie par le système.', 'warning');
+        });
+      }
+      reportContainer.appendChild(list);
+
+      // sensitive permissions
+      reportContainer.appendChild(sectionHeader('Applications avec permissions sensibles', 'Microphone, caméra, SMS, position ou journal d\'appels.', flagged.length));
+      list = rowList();
+      if (flagged.length === 0){
+        row(list, 'Résultat', 'rien signalé', 'Aucune application tierce ne cumule de permissions typiques d\'une surveillance active.', 'clean');
+      } else {
+        flagged.forEach(p=>{
+          const isKnown = KNOWN_STALKERWARE_PACKAGES.some(sig=>p.name.includes(sig));
+          row(list, p.name, isKnown ? 'signature connue' : `${p.hits.length} permission(s)`,
+            `Installeur, ${p.installer}. Permissions accordées, ${p.hits.join(', ')}.` + (isKnown ? ' Ce nom de paquet correspond à une signature publique de logiciel de surveillance commercial connu.' : ''),
+            isKnown ? 'critical' : (p.hits.length >= 3 ? 'warning' : 'info'));
+        });
+      }
+      reportContainer.appendChild(list);
+
+      log(`Rapport généré. ${flagged.length} application(s) avec permissions sensibles, ${exemptApps.length} exemption(s) de batterie.`, 'success');
+      reportContainer.style.display = 'flex';
+      reportContainer.style.flexDirection = 'column';
+      reportContainer.style.gap = '10px';
+
+    } catch(err){
+      log(`Échec, ${err.message}`, 'error');
+      scanIndicator.textContent = 'Échec';
+      scanIndicator.className = 'console-status error';
+      wire.classList.remove('live');
+    } finally {
+      btnConnect.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
