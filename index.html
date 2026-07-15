@@ -345,6 +345,14 @@
     return out.toString();
   }
 
+  // Certains contrôles CIS n'ont pas de clé équivalente sur toutes les versions
+  // ou surcouches Android. safeShell ne lève jamais d'exception : une valeur
+  // manquante est traitée comme "non disponible", jamais comme un échec du scan.
+  async function safeShell(cmd){
+    try { return (await runShell(cmd)).trim(); }
+    catch(e){ return null; }
+  }
+
   const KNOWN_STALKERWARE_PACKAGES = [
     'com.mspy', 'com.flexispy', 'com.hoverwatch', 'com.spyhuman',
     'com.cerberus', 'net.tootool', 'com.thetruthspy', 'com.spyzie',
@@ -357,7 +365,7 @@
     'PROCESS_OUTGOING_CALLS', 'ACCESS_FINE_LOCATION', 'ACCESS_BACKGROUND_LOCATION',
     'READ_CONTACTS', 'SYSTEM_ALERT_WINDOW', 'BIND_ACCESSIBILITY_SERVICE',
     'BIND_NOTIFICATION_LISTENER_SERVICE', 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-    'READ_PHONE_STATE'
+    'READ_PHONE_STATE', 'REQUEST_INSTALL_PACKAGES'
   ];
 
   const SYSTEM_PREFIXES = ['com.android.', 'com.google.android.', 'android', 'com.samsung.', 'com.qualcomm.', 'com.qti.'];
@@ -468,6 +476,25 @@
       log('Lecture de la liste blanche d\'optimisation de batterie.');
       const idleWhitelist = (await runShell('dumpsys deviceidle whitelist')).trim();
 
+      log('Lecture des paramètres de conformité CIS Google Android Benchmark.');
+      const cis = {
+        devOptions: await safeShell('settings get global development_settings_enabled'),
+        buildTags: await safeShell('getprop ro.build.tags'),
+        debuggable: await safeShell('getprop ro.debuggable'),
+        suPresent: await safeShell('which su'),
+        magisk: await safeShell('pm list packages com.topjohnwu.magisk'),
+        findMyDevice: await safeShell('pm list packages com.google.android.apps.adm'),
+        screenTimeout: await safeShell('settings get system screen_off_timeout'),
+        lockAfterTimeout: await safeShell('settings get secure lock_screen_lock_after_timeout'),
+        addUsersLocked: await safeShell('settings get global add_users_when_locked'),
+        usersList: await safeShell('pm list users'),
+        autoTime: await safeShell('settings get global auto_time'),
+        autoTimeZone: await safeShell('settings get global auto_time_zone'),
+        backupEnabled: await safeShell('settings get secure backup_enabled'),
+        wifiScanAlways: await safeShell('settings get global wifi_scan_always_enabled'),
+        bleScanAlways: await safeShell('settings get global ble_scan_always_enabled')
+      };
+
       log('Extraction complète des applications et permissions. Cette étape dure généralement quinze à vingt secondes.');
       const pkgDump = await runShell('dumpsys package packages');
       const packages = parsePackagesDump(pkgDump);
@@ -493,6 +520,85 @@
 
       const knownMatches = flagged.filter(p=>KNOWN_STALKERWARE_PACKAGES.some(sig=>p.name.includes(sig)));
 
+      // CIS Google Android Benchmark, contrôles vérifiables sans accès root
+      const cisRows = [];
+
+      cisRows.push({
+        id: 'CIS 1.11', title: 'Indicateurs de root',
+        pass: cis.buildTags !== null && !cis.buildTags.includes('test-keys') && !cis.suPresent && !(cis.magisk && cis.magisk.includes('package:')),
+        detail: `Balises de build, ${cis.buildTags ?? 'non lisible'}. Binaire su détecté, ${cis.suPresent ? 'oui' : 'non'}. Magisk installé, ${cis.magisk && cis.magisk.includes('package:') ? 'oui' : 'non'}.`,
+        onFail: 'Un ou plusieurs indicateurs de root ont été détectés. Le CIS recommande de ne pas rooter un appareil utilisateur, cela désactive les restrictions de sécurité imposées par le système.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.9', title: 'Options pour les développeurs',
+        pass: cis.devOptions === '0',
+        neutral: cis.devOptions === '1',
+        detail: `Valeur lue, ${cis.devOptions ?? 'non disponible'}.`,
+        onFail: 'Ce paramètre doit être activé pour que cet audit fonctionne. Le CIS recommande cependant de le désactiver en dehors des sessions de diagnostic ou de développement.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.20', title: 'Délai de mise en veille de l\'écran',
+        pass: cis.screenTimeout !== null && parseInt(cis.screenTimeout, 10) <= 120000,
+        detail: `Valeur lue, ${cis.screenTimeout ? (Math.round(parseInt(cis.screenTimeout,10)/1000) + ' secondes') : 'non disponible'}. Recommandation CIS, deux minutes maximum.`,
+        onFail: 'Un délai long augmente la fenêtre pendant laquelle un appareil non surveillé reste déverrouillé.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.4', title: 'Verrouillage automatique après extinction de l\'écran',
+        pass: cis.lockAfterTimeout !== null && parseInt(cis.lockAfterTimeout, 10) <= 0,
+        detail: `Délai lu, ${cis.lockAfterTimeout ? (cis.lockAfterTimeout + ' millisecondes') : 'non disponible sur cette version'}. Recommandation CIS, verrouillage immédiat.`,
+        onFail: 'Un délai entre l\'extinction de l\'écran et le verrouillage laisse une fenêtre où l\'appareil reste accessible sans authentification.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.23', title: 'Ajout d\'utilisateurs depuis l\'écran verrouillé',
+        pass: cis.addUsersLocked === '0',
+        detail: `Valeur lue, ${cis.addUsersLocked ?? 'non disponible'}.`,
+        onFail: 'Permettre la création de profils utilisateurs sans déverrouiller l\'appareil autorise un accès partiel à quiconque tient le téléphone en main.'
+      });
+
+      const guestExists = cis.usersList !== null && /guest/i.test(cis.usersList);
+      cisRows.push({
+        id: 'CIS 1.24', title: 'Profils invités',
+        pass: cis.usersList !== null && !guestExists,
+        detail: cis.usersList !== null ? `Profils détectés, ${cis.usersList.replace(/\n/g, ' ')}` : 'Liste des profils non disponible.',
+        onFail: 'Un profil invité actif offre un accès à l\'appareil sans lien avec l\'identité du propriétaire.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.14', title: 'Heure et fuseau fournis par le réseau',
+        pass: cis.autoTime === '1' && cis.autoTimeZone === '1',
+        detail: `Heure automatique, ${cis.autoTime ?? 'non disponible'}. Fuseau automatique, ${cis.autoTimeZone ?? 'non disponible'}.`,
+        onFail: 'Une horloge manuelle peut fausser l\'horodatage des journaux système en cas d\'investigation ultérieure.'
+      });
+
+      cisRows.push({
+        id: 'CIS 2.2', title: 'Sauvegarde automatique vers Google Drive',
+        pass: cis.backupEnabled === '0',
+        neutral: cis.backupEnabled === null,
+        detail: `Valeur lue, ${cis.backupEnabled ?? 'non disponible sur cette version'}.`,
+        onFail: 'Le CIS recommande de désactiver la sauvegarde automatique pour limiter l\'exposition des données en dehors de l\'appareil.'
+      });
+
+      cisRows.push({
+        id: 'CIS 2.10 / 2.11', title: 'Recherche Wi-Fi et Bluetooth en continu',
+        pass: cis.wifiScanAlways === '0' && cis.bleScanAlways === '0',
+        neutral: cis.wifiScanAlways === null && cis.bleScanAlways === null,
+        detail: `Recherche Wi-Fi permanente, ${cis.wifiScanAlways ?? 'non disponible'}. Recherche Bluetooth permanente, ${cis.bleScanAlways ?? 'non disponible'}.`,
+        onFail: 'Ces recherches permanentes permettent une géolocalisation approximative de l\'appareil même lorsque le Wi-Fi et le Bluetooth sont désactivés dans les réglages rapides.'
+      });
+
+      cisRows.push({
+        id: 'CIS 1.13', title: 'Localisation à distance (Find My Device)',
+        pass: cis.findMyDevice !== null && cis.findMyDevice.includes('package:'),
+        detail: cis.findMyDevice && cis.findMyDevice.includes('package:') ? 'Le composant Android Device Manager est présent sur l\'appareil.' : 'Composant non détecté ou application indisponible sur cet appareil.',
+        onFail: 'Sans cette fonction active, un appareil perdu ou volé ne peut pas être localisé, verrouillé ou effacé à distance.'
+      });
+
+      const cisFailCount = cisRows.filter(r => !r.pass && !r.neutral).length;
+
       // summary strip
       const strip = document.createElement('div');
       strip.className = 'summary-strip';
@@ -500,6 +606,7 @@
       strip.appendChild(statBlock(flagged.length, 'Permissions sensibles', flagged.length ? 'warn' : 'ok'));
       strip.appendChild(statBlock(exemptApps.length, 'Exemptions batterie', exemptApps.length ? 'warn' : 'ok'));
       strip.appendChild(statBlock(knownMatches.length, 'Signatures connues', knownMatches.length ? 'crit' : 'ok'));
+      strip.appendChild(statBlock(cisFailCount, 'Contrôles CIS non conformes', cisFailCount ? 'warn' : 'ok'));
       reportContainer.appendChild(strip);
 
       // system integrity
@@ -553,6 +660,16 @@
           row(list, pkg, 'exempté de mise en veille', 'Cette application peut tourner en permanence en arrière plan sans être ralentie par le système.', 'warning');
         });
       }
+      reportContainer.appendChild(list);
+
+      // Rendu de la section CIS Google Android Benchmark (données calculées plus haut)
+      reportContainer.appendChild(sectionHeader('Conformité CIS Google Android Benchmark', 'Sous ensemble des contrôles du benchmark CIS vérifiables sans accès root, version 1.6.0.', cisRows.length));
+      list = rowList();
+      cisRows.forEach(r=>{
+        const tag = r.pass ? 'conforme' : (r.neutral ? 'non applicable' : 'non conforme');
+        const tone = r.pass ? 'clean' : (r.neutral ? 'info' : 'warning');
+        row(list, `${r.id}, ${r.title}`, tag, r.detail + (!r.pass && !r.neutral ? ' ' + r.onFail : ''), tone);
+      });
       reportContainer.appendChild(list);
 
       // sensitive permissions
